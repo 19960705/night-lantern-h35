@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Night Lantern — Tripo H3.5 Digital Figurine Showcase</title>
+<meta name="description" content="Interactive 3D miniature diorama showcase built from a 4.8M-face Tripo H3.5 sculpt. Drag the split slider to inspect PBR vs raw clay relief." />
+<style>
+  :root {
+    --bg: #0f1014;
+    --panel: rgba(20, 22, 28, 0.82);
+    --border: rgba(255, 255, 255, 0.12);
+    --gold: #dfb15b;
+    --text: #f3f1ec;
+    --muted: #9a9890;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Avenir Next", "Segoe UI", sans-serif; }
+  #viewport { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* Split Wipe Divider */
+  #divider {
+    position: fixed; top: 0; bottom: 0; left: 50%; width: 2px;
+    background: linear-gradient(180deg, transparent 0%, var(--gold) 15%, #fff5d6 50%, var(--gold) 85%, transparent 100%);
+    box-shadow: 0 0 18px rgba(223, 177, 91, 0.65);
+    pointer-events: none; z-index: 10;
+  }
+  #handle {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 44px; height: 44px; border-radius: 50%;
+    background: rgba(18, 19, 24, 0.92); border: 2px solid var(--gold);
+    box-shadow: 0 6px 24px rgba(0,0,0,0.6);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--gold); font-size: 16px; font-weight: 700; letter-spacing: -1px;
+    cursor: ew-resize; z-index: 12; touch-action: none;
+  }
+  .side-tag {
+    position: fixed; top: 22px; padding: 6px 12px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--border); backdrop-filter: blur(12px);
+    font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    pointer-events: none; z-index: 11;
+  }
+  #tag-left { left: 22px; color: var(--text); }
+  #tag-right { right: 22px; color: var(--gold); }
+
+  /* HUD Controls */
+  #hud {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: 10px; align-items: center;
+    z-index: 15; max-width: calc(100vw - 24px);
+  }
+  .bar {
+    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
+    padding: 7px 10px; border-radius: 14px;
+    background: var(--panel); border: 1px solid var(--border); backdrop-filter: blur(14px);
+  }
+  button {
+    appearance: none; border: 1px solid transparent; background: rgba(255,255,255,0.05);
+    color: var(--muted); font-size: 12px; font-weight: 600; padding: 6px 11px;
+    border-radius: 9px; cursor: pointer; transition: all 0.18s ease; white-space: nowrap;
+  }
+  button:hover { color: var(--text); background: rgba(255,255,255,0.1); }
+  button.active { color: #15130e; background: var(--gold); border-color: var(--gold); }
+  .sep { width: 1px; background: var(--border); margin: 2px 3px; }
+
+  #stats-pill {
+    position: fixed; left: 22px; top: 60px; padding: 8px 13px; border-radius: 12px;
+    background: var(--panel); border: 1px solid var(--border); backdrop-filter: blur(12px);
+    font-size: 11.5px; line-height: 1.55; color: var(--muted); z-index: 11; pointer-events: none;
+  }
+  #stats-pill b { color: var(--text); font-weight: 600; }
+
+  #loader {
+    position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; z-index: 50; transition: opacity 0.45s ease;
+  }
+  #loader.done { opacity: 0; pointer-events: none; }
+  body.clean #loader.done { display: none !important; }
+  .ring { width: 38px; height: 38px; border: 3px solid rgba(223,177,91,0.2); border-top-color: var(--gold); border-radius: 50%; animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  body.clean #hud, body.clean #stats-pill, body.clean .side-tag, body.clean #handle { display: none !important; }
+  @media (max-width: 640px) {
+    #stats-pill { display: none; }
+    button { padding: 5px 9px; font-size: 11px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="viewport"></div>
+<div id="divider"></div>
+<div id="handle">⇄</div>
+<div id="tag-left" class="side-tag">PBR Textured</div>
+<div id="tag-right" class="side-tag">Sculpted Clay Relief</div>
+
+<div id="stats-pill">
+  <div>Source Sculpt: <b>Tripo H3.5 Ultra (4,809,078 tris)</b></div>
+  <div>Real-Time Asset: <b>38,000 tris · 945 KB · 60 FPS</b></div>
+</div>
+
+<div id="hud">
+  <div class="bar" id="cam-bar">
+    <button data-cam="full" class="active">Full Diorama</button>
+    <button data-cam="mask">Mask &amp; Robe (5cm)</button>
+    <button data-cam="lantern">Openwork Lantern</button>
+    <button data-cam="back">Back Crest &amp; Knot</button>
+    <button data-cam="plaque">Brass Plaque</button>
+  </div>
+  <div class="bar">
+    <button data-right="clay" class="active">Split: Clay</button>
+    <button data-right="wire">Split: Wireframe</button>
+    <button data-right="fullpbr">Full PBR</button>
+    <div class="sep"></div>
+    <button data-light="museum" class="active">Museum Spot</button>
+    <button data-light="raking">Raking Relief</button>
+    <button data-light="lantern">Night Glow</button>
+    <div class="sep"></div>
+    <button id="btn-spin" class="active">Turntable</button>
+    <button id="btn-wipe">Auto Wipe</button>
+  </div>
+</div>
+
+<div id="loader">
+  <div class="ring"></div>
+  <div style="font-size:13px;color:var(--muted);letter-spacing:0.06em;">LOADING DIGITAL FIGURINE CABINET…</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const params = new URLSearchParams(location.search);
+if (params.has('clean')) document.body.classList.add('clean');
+
+const container = document.getElementById('viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+container.appendChild(renderer.domElement);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+// Two synchronized scenes (pbrScene & altScene) sharing camera + turntable angle for zero-overhead 60fps scissor split
+const scenePBR = new THREE.Scene();
+const sceneAlt = new THREE.Scene();
+scenePBR.environment = envTex;
+sceneAlt.environment = envTex;
+scenePBR.environmentIntensity = 0.45;
+sceneAlt.environmentIntensity = 0.30;
+
+const bgCol = new THREE.Color(0x111217);
+scenePBR.background = bgCol;
+sceneAlt.background = new THREE.Color(0x15161c);
+
+const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.05, 50);
+camera.position.set(0, 1.05, 3.15);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.set(0, 0.78, 0);
+controls.minDistance = 0.55;
+controls.maxDistance = 6.5;
+controls.maxPolarAngle = Math.PI * 0.52;
+
+// Pedestal glass cabinet floor + Lights in both scenes
+function setupStage(sc, isAlt) {
+  const floorGeo = new THREE.CylinderGeometry(1.6, 1.68, 0.08, 64);
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: isAlt ? 0x1d1e24 : 0x181920,
+    roughness: 0.35,
+    metalness: 0.25
+  });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.position.y = -0.04;
+  floor.receiveShadow = true;
+  sc.add(floor);
+
+  const key = new THREE.SpotLight(0xfff4e0, 8.5, 14, Math.PI / 5, 0.45, 1.4);
+  key.position.set(2.2, 3.6, 2.4);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.bias = -0.0002;
+  sc.add(key);
+
+  const fill = new THREE.DirectionalLight(0xcfe0ff, 1.3);
+  fill.position.set(-2.5, 1.8, 1.5);
+  sc.add(fill);
+
+  const rim = new THREE.SpotLight(0xdfb15b, 5.0, 12, Math.PI / 4, 0.5, 1.4);
+  rim.position.set(-1.6, 2.8, -2.6);
+  sc.add(rim);
+
+  const lanternPt = new THREE.PointLight(0xff9c3b, 0.0, 3.2, 1.8);
+  lanternPt.position.set(-0.52, 0.92, 0.18);
+  sc.add(lanternPt);
+
+  return { key, fill, rim, lanternPt };
+}
+const lightsPBR = setupStage(scenePBR, false);
+const lightsAlt = setupStage(sceneAlt, true);
+
+// Clay & Wire materials
+const clayBaseMat = new THREE.MeshStandardMaterial({
+  color: 0xdcd7ce,
+  roughness: 0.52,
+  metalness: 0.04,
+});
+const wireBaseMat = new THREE.MeshStandardMaterial({
+  color: 0xdfb15b,
+  roughness: 0.4,
+  metalness: 0.2,
+  wireframe: true,
+});
+
+const groupPBR = new THREE.Group();
+const groupAlt = new THREE.Group();
+scenePBR.add(groupPBR);
+sceneAlt.add(groupAlt);
+
+let altMeshes = [];
+const modelUrl = params.get('model') || './assets/night_lantern_showcase.glb';
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+
+loader.load(modelUrl, (gltf) => {
+  const root = gltf.scene;
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const targetHeight = 1.62;
+  const scale = targetHeight / Math.max(size.y, 0.001);
+  root.scale.setScalar(scale);
+  root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+  groupPBR.add(root);
+
+  const clone = root.clone(true);
+  clone.traverse((o) => {
+    if (o.isMesh) {
+      const origNorm = o.material?.normalMap || null;
+      const mClay = clayBaseMat.clone();
+      if (origNorm) {
+        mClay.normalMap = origNorm;
+        mClay.normalScale = new THREE.Vector2(1.15, 1.15);
+      }
+      o.userData.clayMat = mClay;
+      o.userData.wireMat = wireBaseMat;
+      o.material = mClay;
+      altMeshes.push(o);
+    }
+  });
+  groupAlt.add(clone);
+
+  document.getElementById('loader').classList.add('done');
+  window.READY = true;
+});
+
+// Split slider state
+let splitRatio = parseFloat(params.get('split') ?? '0.5');
+let rightMode = 'clay';
+let autoSpin = !params.has('nospin');
+let autoWipe = params.has('wipe');
+const dividerEl = document.getElementById('divider');
+const handleEl = document.getElementById('handle');
+const tagRight = document.getElementById('tag-right');
+
+function updateSplitUI() {
+  const pct = (splitRatio * 100).toFixed(2) + '%';
+  dividerEl.style.left = pct;
+  handleEl.style.left = pct;
+  const hideSplit = rightMode === 'fullpbr';
+  dividerEl.style.display = hideSplit ? 'none' : 'block';
+  handleEl.style.display = (hideSplit || document.body.classList.contains('clean')) ? 'none' : 'flex';
+  tagRight.style.display = (hideSplit || document.body.classList.contains('clean')) ? 'none' : 'block';
+}
+updateSplitUI();
+
+let draggingSplit = false;
+handleEl.addEventListener('pointerdown', (e) => { draggingSplit = true; e.stopPropagation(); });
+window.addEventListener('pointermove', (e) => {
+  if (!draggingSplit) return;
+  splitRatio = Math.max(0.04, Math.min(0.96, e.clientX / window.innerWidth));
+  autoWipe = false;
+  document.getElementById('btn-wipe').classList.remove('active');
+  updateSplitUI();
+});
+window.addEventListener('pointerup', () => { draggingSplit = false; });
+
+// Camera presets
+const CAMS = {
+  full:    { pos: [0.0, 1.05, 3.10], tgt: [0.0, 0.78, 0.0] },
+  mask:    { pos: [0.08, 1.24, 1.08], tgt: [0.02, 1.10, 0.0] },
+  lantern: { pos: [-0.46, 0.98, 1.05], tgt: [-0.42, 0.88, 0.02] },
+  back:    { pos: [0.0, 1.12, -1.55], tgt: [0.0, 0.86, 0.0] },
+  plaque:  { pos: [0.0, 0.34, 1.15], tgt: [0.0, 0.14, 0.22] },
+};
+let camTween = null;
+function goToCam(name) {
+  const p = CAMS[name];
+  if (!p) return;
+  camTween = {
+    p0: camera.position.clone(),
+    t0: controls.target.clone(),
+    p1: new THREE.Vector3(...p.pos),
+    t1: new THREE.Vector3(...p.tgt),
+    u: 0
+  };
+  if (name === 'back' || name === 'lantern' || name === 'plaque') {
+    groupPBR.rotation.y = 0;
+    groupAlt.rotation.y = 0;
+    autoSpin = false;
+    document.getElementById('btn-spin').classList.remove('active');
+  }
+}
+
+document.querySelectorAll('[data-cam]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    goToCam(btn.dataset.cam);
+  });
+});
+
+document.querySelectorAll('[data-right]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-right]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    rightMode = btn.dataset.right;
+    altMeshes.forEach(m => {
+      m.material = rightMode === 'wire' ? m.userData.wireMat : m.userData.clayMat;
+    });
+    tagRight.textContent = rightMode === 'wire' ? 'Triangle / Baked Wireframe' : 'Sculpted Clay Relief';
+    updateSplitUI();
+  });
+});
+
+function applyLighting(mode) {
+  for (const L of [lightsPBR, lightsAlt]) {
+    if (mode === 'museum') {
+      L.key.position.set(2.2, 3.6, 2.4); L.key.intensity = 8.5; L.key.color.setHex(0xfff4e0);
+      L.fill.intensity = 1.3; L.rim.intensity = 5.0; L.lanternPt.intensity = 0.0;
+    } else if (mode === 'raking') {
+      L.key.position.set(3.4, 1.5, 0.35); L.key.intensity = 12.0; L.key.color.setHex(0xffffff);
+      L.fill.intensity = 0.35; L.rim.intensity = 6.5; L.lanternPt.intensity = 0.0;
+    } else if (mode === 'lantern') {
+      L.key.position.set(1.5, 3.0, 2.0); L.key.intensity = 2.2; L.key.color.setHex(0x8aa8ff);
+      L.fill.intensity = 0.4; L.rim.intensity = 3.2; L.lanternPt.intensity = 5.5;
+    }
+  }
+}
+document.querySelectorAll('[data-light]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-light]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    applyLighting(btn.dataset.light);
+  });
+});
+
+document.getElementById('btn-spin').addEventListener('click', (e) => {
+  autoSpin = !autoSpin;
+  e.currentTarget.classList.toggle('active', autoSpin);
+});
+document.getElementById('btn-wipe').addEventListener('click', (e) => {
+  autoWipe = !autoWipe;
+  e.currentTarget.classList.toggle('active', autoWipe);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Deterministic step hook for headless GIF/video capture
+let clockTime = 0;
+function stepScene(dt) {
+  clockTime += dt;
+  if (autoSpin) {
+    groupPBR.rotation.y += dt * 0.42;
+    groupAlt.rotation.y = groupPBR.rotation.y;
+  }
+  if (autoWipe) {
+    splitRatio = 0.5 + 0.38 * Math.sin(clockTime * 1.65);
+    updateSplitUI();
+  }
+  if (camTween) {
+    camTween.u = Math.min(1, camTween.u + dt * 2.2);
+    const k = 1 - Math.pow(1 - camTween.u, 3);
+    camera.position.lerpVectors(camTween.p0, camTween.p1, k);
+    controls.target.lerpVectors(camTween.t0, camTween.t1, k);
+    if (camTween.u >= 1) camTween = null;
+  }
+  controls.update();
+
+  const w = window.innerWidth, h = window.innerHeight;
+  if (rightMode === 'fullpbr') {
+    renderer.setScissorTest(false);
+    renderer.render(scenePBR, camera);
+  } else {
+    renderer.setScissorTest(true);
+    const sx = Math.round(w * splitRatio);
+    renderer.setScissor(0, 0, sx, h);
+    renderer.render(scenePBR, camera);
+    renderer.setScissor(sx, 0, w - sx, h);
+    renderer.render(sceneAlt, camera);
+    renderer.setScissorTest(false);
+  }
+}
+
+window.__showcase = { scenePBR, sceneAlt, groupPBR, groupAlt, camera, controls, goToCam, applyLighting, setSplit: (v) => { splitRatio = v; updateSplitUI(); }, stepScene };
+
+if (!params.has('manual')) {
+  let prev = performance.now();
+  function animate(now) {
+    const dt = Math.min(0.05, (now - prev) / 1000);
+    prev = now;
+    stepScene(dt);
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
